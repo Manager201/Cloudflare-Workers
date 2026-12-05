@@ -1,5 +1,0 @@
-name = "notifications"
-main = "worker.js"
-compatibility_date = "2026-12-05"
-[observability]
-enabled = true
