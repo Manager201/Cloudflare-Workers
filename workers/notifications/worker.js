@@ -10,7 +10,7 @@
 //   Cron trigger      : */10 * * * *
 // ============================================================
 
-// ---------- Imports ----------
+// ---------- Imports -----------
 import { sleep, rand, START_JITTER_MAX_MS, getActiveAuth, handlePush, checkPhone, handleTokenUpdate } from "./utils.js";
 import { runNotifications } from "./notification.js";
 import { runSchedule } from "./schedule.js";
