@@ -8,8 +8,11 @@
   },
   "kv_namespaces": [
     {
-      "binding": "NOTIFICATION_DB",
-      "id": "STATE"
+      "binding": "STATE",
+      "id": "1dc3e7462b0c42e48de1f1651cab3145"
     }
-  ]
+  ],
+  "triggers": {
+    "crons": ["*/15 * * * *"]
+  }
 }
