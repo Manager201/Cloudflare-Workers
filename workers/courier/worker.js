@@ -1,5 +1,5 @@
 // Vareon X-link bot: Telegram webhook -> x.com link -> direct media link
-// Secrets needed: BOT_TOKEN, WEBHOOK_SECRET
+// Secrets needed: BOT_TOKEN, WEBHOOK_SECRET/
 
 const ALLOWED_USERS = new Set([5210449511, 1074000261, 1303869964]);
 const MAX_ITEMS = 10;
