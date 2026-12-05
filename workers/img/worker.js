@@ -3,7 +3,7 @@
 //   /          -> form page: paste a direct image link, get a shareable link
 //   /p?u=<img> -> preview page: has the og: tags WhatsApp reads, and shows the image
 //
-// Nothing is stored. The image link lives inside the generated URL
+// Nothing is stored. The image link lives inside the generated URL.
 
 const esc = (s) =>
   s
