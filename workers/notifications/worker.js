@@ -15,6 +15,7 @@ import { sleep, rand, START_JITTER_MAX_MS, getActiveAuth, handlePush, checkPhone
 import { runNotifications } from "./notification.js";
 import { runSchedule } from "./schedule.js";
 import { runPhyDocs } from "./phy_docs.js";
+import { runDocs } from "./docs.js";
 
 // ============================================================
 // Task list: add new features here (one line each)
@@ -25,6 +26,7 @@ const TASKS = [
   runNotifications,
   runSchedule,
   runPhyDocs,
+  runDocs
 ];
 
 // ============================================================
