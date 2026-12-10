@@ -249,7 +249,22 @@ export async function handlePush(request, env) {
   }
   const source = request.headers.get("X-Source");
   if (source === "W") return handleBlockedWords(request, env);
-  if (!["A", "B", "S", "M", "SA", "SD"].includes(source)) return jsonReply({ ok: false, error: "bad source" }, 400);
+
+  let storeKey = `push:${source}`;
+  let meta = {};
+  if (source === "D") {
+    const name = (request.headers.get("X-Name") || "").trim().slice(0, 60);
+    const slug = docSlug(name);
+    if (!slug) return jsonReply({ ok: false, error: "X-Name missing or has no letters/numbers" }, 400);
+    storeKey = `push:D:${slug}`;
+    meta = {
+      name,
+      thread: Number(request.headers.get("X-Thread")) || null,
+      first: (request.headers.get("X-First-Run") || "0").trim().toLowerCase(),
+    };
+  } else if (!["A", "B", "S", "M", "SA", "SD"].includes(source)) {
+    return jsonReply({ ok: false, error: "bad source" }, 400);
+  }
 
   const text = await request.text();
   let data = null;
@@ -258,13 +273,12 @@ export async function handlePush(request, env) {
   const ok = status >= 200 && status < 300 && data !== null;
 
   await env.STATE.put(
-    `push:${source}`,
-    JSON.stringify({ at: Date.now(), status, ok, data: ok ? data : null })
+    storeKey,
+    JSON.stringify({ at: Date.now(), status, ok, data: ok ? data : null, ...meta })
   );
   console.log(`push ${source}: HTTP ${status}, ${text.length} chars, valid JSON: ${data !== null}`);
   return jsonReply({ ok: true, chars: text.length, valid: data !== null });
 }
-
 // Alerts once if the phone stops sending, and once when it comes back
 export async function checkPhone(env) {
   const recs = await Promise.all(["A", "B", "S"].map((k) => env.STATE.get(`push:${k}`, "json")));
