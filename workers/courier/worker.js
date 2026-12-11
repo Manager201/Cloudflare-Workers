@@ -71,24 +71,6 @@ export default {
     if (DIRECT_MEDIA_START.test(trimmed)) {
       return handleDirectMediaMessage(chatId, replyTo, trimmed, env);
     }
-
-    // 4. Telegram hyperlinked text (text_link entity)
-    const textLink = (msg.entities || msg.caption_entities || []).find(
-      (e) => e.type === "text_link" && e.url
-    );
-    if (textLink) {
-      const label = rawText.slice(textLink.offset, textLink.offset + textLink.length).trim();
-      const rest = (
-        rawText.slice(0, textLink.offset) +
-        rawText.slice(textLink.offset + textLink.length)
-      ).trim();
-      const extraLine = rest ? `\n${escapeHtml(rest)}` : "";
-      const html = `<a href="${escapeAttr(textLink.url)}">${escapeHtml(label || textLink.url)}</a>${extraLine}`;
-      return formatReply(chatId, replyTo, html, env, {
-        waOverrideText: buildTextLinkWhatsAppText(label, textLink.url, rest),
-      });
-    }
-
     // 5. General text or HTML message -> handle via HTML formatting flow
     if (!trimmed) return new Response("ok");
     return handleOtherMessage(chatId, replyTo, rawText, env);
@@ -119,9 +101,8 @@ async function handleDirectMediaMessage(chatId, replyTo, trimmed, env) {
   const url = match ? match[1] : trimmed;
   const extraText = match && match[2] ? match[2].trim() : "";
 
-  const tgHtml = extraText
-    ? `${escapeHtml(url)}\n${escapeHtml(extraText)}`
-    : escapeHtml(url);
+  const tgLabel = extraText ? escapeHtml(extraText) : "Watch this video";
+  const tgHtml = `<a href="${escapeAttr(url)}">${tgLabel}</a>`;
 
   const waUrl = decodeWorkerMediaParams(url);
   const waText = extraText ? `${waUrl}\n${extraText}` : waUrl;
@@ -189,15 +170,6 @@ function decodeWorkerMediaParams(rawUrl) {
   } catch {
     return fixFormat(s);
   }
-}
-
-function buildTextLinkWhatsAppText(label, url, extraText) {
-  const cleanUrl = decodeWorkerMediaParams(url);
-  const lines = [];
-  if (label) lines.push(label);
-  lines.push(cleanUrl);
-  if (extraText) lines.push(extraText);
-  return lines.join("\n");
 }
 
 function escapeHtml(str) {
