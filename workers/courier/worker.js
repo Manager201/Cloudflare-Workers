@@ -1,4 +1,4 @@
-// Vareon Telegram & WhatsApp bot: auth, routing, channel posting, and HTML formatting
+// Vareon Telegram & WhatsApp bot: auth, routing, channel posting, and message/HTML handling
 // Secrets needed: BOT_TOKEN, WEBHOOK_SECRET
 
 import { resolveMessageMedia } from "./x-media.js";
@@ -6,14 +6,14 @@ import { resolveMessageMedia } from "./x-media.js";
 const ALLOWED_USERS = new Set([5210449511, 1074000261, 1303869964]);
 const CHANNEL_ID = "-1005647994586";
 
-// Telegram-style HTML tags (opening tag only) -> "format me" mode
-const HTML_TAG =
-  /<(b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|tg-spoiler)[\s>]/i;
 const WA_LABEL = "📲 Click here to send this on WhatsApp";
 const PREVIEW_PREFIX = "https://img.code-pulse.workers.dev/p?u=";
 
+// Matches links beginning with https://x.com/<user>/status/<id>
+const STRICT_X_LINK = /https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/gi;
+
 const WELCOME =
-  "Hi! Send me any x.com post link and I will reply with the direct link " +
+  "Hi! Send me any https://x.com post link and I will reply with the direct link " +
   "of its video, photo or GIF.";
 
 export default {
@@ -45,33 +45,60 @@ export default {
 
     const chatId = msg.chat.id;
     const replyTo = msg.message_id;
-    const text = msg.text || "";
+    const text = msg.text || msg.caption || "";
 
-    if (/^\/start(@\w+)?(\s|$)/i.test(text)) {
+    // 1. /start command
+    if (/^\/start(@\w+)?(\s|$)/i.test(text.trim())) {
       return reply(chatId, replyTo, WELCOME, false);
     }
 
-    if (HTML_TAG.test(text)) {
-      return formatReply(chatId, replyTo, text, env);
+    // 2. Direct https://x.com link -> go straight to X media handler
+    const xLinks = extractStrictXLinks(msg);
+    if (xLinks.length > 0) {
+      return handleXMedia(chatId, replyTo, msg, xLinks);
     }
 
-    const { items, failed, hasLinks } = await resolveMessageMedia(msg);
-    if (!hasLinks) return new Response("ok");
-
-    if (!items.length) {
-      return reply(
-        chatId,
-        replyTo,
-        failed
-          ? "Could not reach the X APIs right now. Try again in a moment."
-          : "No video, photo or GIF found in this post.",
-        false
-      );
-    }
-
-    return reply(chatId, replyTo, items.join("\n"), true, items[0]);
+    // 3. Everything else -> configurable message / formatting handler
+    if (!text.trim()) return new Response("ok");
+    return handleOtherMessage(chatId, replyTo, text, env);
   },
 };
+
+// ---------- Route handlers ----------
+
+async function handleXMedia(chatId, replyTo, msg) {
+  const { items, failed } = await resolveMessageMedia(msg);
+
+  if (!items.length) {
+    return reply(
+      chatId,
+      replyTo,
+      failed
+        ? "Could not reach the X APIs right now. Try again in a moment."
+        : "No video, photo or GIF found in this post.",
+      false
+    );
+  }
+
+  return reply(chatId, replyTo, items.join("\n"), true, items[0]);
+}
+
+// Configure and upgrade non-X text / HTML / blockquote messages here
+async function handleOtherMessage(chatId, replyTo, text, env) {
+  return formatReply(chatId, replyTo, text, env);
+}
+
+function extractStrictXLinks(msg) {
+  let text = msg.text || msg.caption || "";
+  for (const e of msg.entities || msg.caption_entities || []) {
+    if (e.type === "text_link" && e.url) text += " " + e.url;
+  }
+  const found = new Map();
+  for (const m of text.matchAll(STRICT_X_LINK)) {
+    if (!found.has(m[2])) found.set(m[2], { user: m[1], id: m[2] });
+  }
+  return [...found.values()];
+}
 
 // ---------- Telegram helpers ----------
 
