@@ -19,8 +19,15 @@ export async function handleDirectMediaMessage(chatId, replyTo, trimmed, env) {
   const url = match ? match[1] : trimmed;
   const extraText = match && match[2] ? match[2].trim() : "";
 
-  const tgLabel = extraText ? escapeHtml(extraText) : "Watch this video";
-  const tgHtml = `<a href="${escapeAttr(url)}">${tgLabel}</a>`;
+  let tgHtml;
+  if (extraText) {
+    const wordMatch = extraText.match(/^(\S+)([\s\S]*)$/);
+    const firstWord = wordMatch ? wordMatch[1] : extraText;
+    const restText = wordMatch && wordMatch[2] ? wordMatch[2] : "";
+    tgHtml = `<a href="${escapeAttr(url)}">${escapeHtml(firstWord)}</a>${escapeHtml(restText)}`;
+  } else {
+    tgHtml = `<a href="${escapeAttr(url)}">Watch this video</a>`;
+  }
 
   const waUrl = decodeWorkerMediaParams(url);
   const waText = extraText ? `${waUrl}\n${extraText}` : waUrl;
