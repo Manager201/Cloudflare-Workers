@@ -1,24 +1,19 @@
-// Vareon Telegram & WhatsApp bot: auth, routing, channel posting, and HTML/link handling
+// Vareon Telegram bot command center: webhook auth, routing, X media, and channel callbacks
 // Secrets needed: BOT_TOKEN, WEBHOOK_SECRET
 
 import { resolveMessageMedia } from "./x-media.js";
+import {
+  DIRECT_MEDIA_START,
+  WA_LABEL,
+  handleDirectMediaMessage,
+  handleOtherMessage,
+} from "./MessageShare.js";
 
 const ALLOWED_USERS = new Set([5210449511, 1074000261, 1303869964]);
 const CHANNEL_ID = "-1005647994586";
 
-const WA_LABEL = "📲 Click here to send this on WhatsApp";
-const PREVIEW_PREFIX = "https://img.code-pulse.workers.dev/p?u=";
-
 // Matches links beginning with https://x.com/<user>/status/<id>
 const STRICT_X_LINK = /https:\/\/x\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/gi;
-
-// Direct media / worker preview links pasted at the start of a message
-const DIRECT_MEDIA_START =
-  /^https:\/\/(?:(?:video|pbs)\.twimg\.com\/|[A-Za-z0-9-]+\.workers\.dev\/)\S*/i;
-
-// Telegram-style HTML tags (opening tag only)
-const HTML_TAG =
-  /<(b|strong|i|em|u|ins|s|strike|del|a|code|pre|blockquote|tg-spoiler)[\s>]/i;
 
 const WELCOME =
   "Hi! Send me any https://x.com post link for direct media, a video.twimg.com / workers.dev link, " +
@@ -71,13 +66,14 @@ export default {
     if (DIRECT_MEDIA_START.test(trimmed)) {
       return handleDirectMediaMessage(chatId, replyTo, trimmed, env);
     }
-    // 5. General text or HTML message -> handle via HTML formatting flow
+
+    // 4. General text or HTML message -> handle via MessageShare module
     if (!trimmed) return new Response("ok");
     return handleOtherMessage(chatId, replyTo, rawText, env);
   },
 };
 
-// ---------- Route handlers ----------
+// ---------- X media route handler ----------
 
 async function handleXMedia(chatId, replyTo, msg) {
   const { items, failed } = await resolveMessageMedia(msg);
@@ -96,29 +92,6 @@ async function handleXMedia(chatId, replyTo, msg) {
   return reply(chatId, replyTo, items.join("\n"), true, items[0]);
 }
 
-async function handleDirectMediaMessage(chatId, replyTo, trimmed, env) {
-  const match = trimmed.match(/^(\S+)([\s\S]*)$/);
-  const url = match ? match[1] : trimmed;
-  const extraText = match && match[2] ? match[2].trim() : "";
-
-  const tgLabel = extraText ? escapeHtml(extraText) : "Watch this video";
-  const tgHtml = `<a href="${escapeAttr(url)}">${tgLabel}</a>`;
-
-  const waUrl = decodeWorkerMediaParams(url);
-  const waText = extraText ? `${waUrl}\n${extraText}` : waUrl;
-
-  return formatReply(chatId, replyTo, tgHtml, env, {
-    previewUrl: url,
-    waOverrideText: waText,
-  });
-}
-
-// Handles general plain messages and HTML-formatted messages
-async function handleOtherMessage(chatId, replyTo, rawText, env) {
-  const html = HTML_TAG.test(rawText) ? rawText : escapeHtml(rawText);
-  return formatReply(chatId, replyTo, html, env);
-}
-
 function extractStrictXLinks(msg) {
   let text = msg.text || msg.caption || "";
   for (const e of msg.entities || msg.caption_entities || []) {
@@ -129,59 +102,6 @@ function extractStrictXLinks(msg) {
     if (!found.has(m[2])) found.set(m[2], { user: m[1], id: m[2] });
   }
   return [...found.values()];
-}
-
-// ---------- URL & HTML helpers ----------
-function decodeWorkerMediaParams(rawUrl) {
-  let s = String(rawUrl || "").replace(/&amp;/gi, "&");
-
-  // Decode any nested %3D / %26 / %3A / %2F around v= and t= if needed
-  try {
-    s = decodeURIComponent(s);
-  } catch {
-    // Keep as-is if already partially decoded or containing raw special chars
-  }
-
-  const fixFormat = (urlStr) =>
-    urlStr.replace(/\?format=([a-z0-9]+)(?=&|\s|$)/gi, ".$1");
-
-  try {
-    const parsed = new URL(s);
-    if (!parsed.hostname.endsWith(".workers.dev")) return fixFormat(s);
-
-    const parts = [];
-    for (const [key, val] of parsed.searchParams.entries()) {
-      if (key === "v" || key === "t" || key === "u") {
-        let decoded = val;
-        try {
-          decoded = decodeURIComponent(val);
-        } catch {
-          decoded = val;
-        }
-        parts.push(`${key}=${decoded}`);
-      } else {
-        parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(val)}`);
-      }
-    }
-
-    const originAndPath = `${parsed.origin}${parsed.pathname}`;
-    const built = parts.length ? `${originAndPath}?${parts.join("&")}` : originAndPath;
-    return fixFormat(built);
-  } catch {
-    return fixFormat(s);
-  }
-}
-
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function escapeAttr(str) {
-  return String(str).replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 }
 
 // ---------- Telegram helpers ----------
@@ -251,86 +171,6 @@ async function handleCallback(cb, env) {
   return new Response("ok");
 }
 
-// Telegram HTML -> WhatsApp text. The thumbnail link goes on top with your preview prefix.
-function htmlToWhatsApp(html) {
-  let s = html;
-  const hrefMatch = s.match(/href="([^"]+)"/i);
-  let thumb = hrefMatch ? decodeWorkerMediaParams(hrefMatch[1]) : "";
-
-  let first = true;
-  s = s.replace(
-    /<a\s+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi,
-    (m, url, label) => {
-      const cleanUrl = decodeWorkerMediaParams(url);
-      if (first) {
-        first = false;
-        return label;
-      }
-      return `${label} (${cleanUrl})`;
-    }
-  );
-
-  if (!thumb) {
-    const bare = s.match(/https?:\/\/[^\s<"]+/i);
-    if (bare) {
-      thumb = decodeWorkerMediaParams(bare[0]);
-      s = s.replace(bare[0], "");
-    }
-  }
-
-  const wrap = (tags, mark) => {
-    const re = new RegExp(`<(${tags})>(\\s*)([\\s\\S]*?)(\\s*)<\\/\\1>`, "gi");
-    s = s.replace(re, (m, t, a, inner, b) =>
-      inner ? `${a}${mark}${inner}${mark}${b}` : a + b
-    );
-  };
-  s = s.replace(
-    /<pre>\s*<code[^>]*>([\s\S]*?)<\/code>\s*<\/pre>/gi,
-    "```$1```"
-  );
-  s = s.replace(/<pre>([\s\S]*?)<\/pre>/gi, "```$1```");
-  wrap("b|strong", "*");
-  wrap("i|em", "_");
-  wrap("s|strike|del", "~");
-  wrap("code", "`");
-
-  s = s.replace(
-    /<blockquote[^>]*>([\s\S]*?)<\/blockquote>/gi,
-    (m, inner) =>
-      "\n" +
-      inner
-        .trim()
-        .split("\n")
-        .map((l) => "> " + l.trim())
-        .join("\n") +
-      "\n"
-  );
-
-  s = s.replace(/<\/?(u|ins|tg-spoiler|span)[^>]*>/gi, "");
-  s = s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;/g, "'")
-    .replace(/&amp;/g, "&");
-
-  s = s.replace(/\n{3,}/g, "\n\n");
-  s = s.replace(/\n{2,}(?=> )/g, "\n");
-  s = s.replace(/[ \t]+\n/g, "\n").trim();
-
-  const alreadyPreview = /^https?:\/\/[^/]+\.workers\.dev\/p\?/i.test(thumb);
-  return (thumb ? (alreadyPreview ? "" : PREVIEW_PREFIX) + thumb + "\n\n" : "") + s;
-}
-
-function buildWhatsAppLink(html, overrideText = "") {
-  const text = overrideText || htmlToWhatsApp(html);
-  if (!text) return "";
-  const enc = encodeURIComponent(text).replace(/[!'()*~]/g, (c) =>
-    "%" + c.charCodeAt(0).toString(16).toUpperCase()
-  );
-  return "https://wa.me/?text=" + enc;
-}
-
 function stripWaLine(msg) {
   const text = msg.text || "";
   const cut = text.lastIndexOf(WA_LABEL);
@@ -339,59 +179,4 @@ function stripWaLine(msg) {
     .filter((e) => e.offset < clean.length)
     .map((e) => ({ ...e, length: Math.min(e.length, clean.length - e.offset) }));
   return { text: clean, entities };
-}
-
-async function formatReply(chatId, replyTo, html, env, opts = {}) {
-  html = html.replace(/ ?\[[^\]]*\]/g, "");
-  const firstLink =
-    opts.previewUrl || (html.match(/href="([^"]+)"/i) || [])[1];
-
-  const send = async (text, useHtml) => {
-    const body = {
-      chat_id: chatId,
-      text,
-      reply_to_message_id: replyTo,
-      allow_sending_without_reply: true,
-      link_preview_options:
-        useHtml && firstLink
-          ? { is_disabled: false, url: firstLink, prefer_large_media: true }
-          : { is_disabled: true },
-    };
-    if (useHtml) {
-      body.parse_mode = "HTML";
-      body.reply_markup = {
-        inline_keyboard: [[{ text: "📢 Send to channel", callback_data: "post" }]],
-      };
-    }
-    try {
-      const res = await fetch(
-        `https://api.telegram.org/bot${env.BOT_TOKEN}/sendMessage`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      );
-      return await res.json();
-    } catch {
-      return { ok: false, description: "network error" };
-    }
-  };
-
-  const waLink = buildWhatsAppLink(html, opts.waOverrideText || "");
-  const withWa = waLink ? `${html}\n\n<a href="${waLink}">${WA_LABEL}</a>` : html;
-
-  let first = await send(withWa, true);
-  if (!first.ok && waLink) {
-    first = await send(html, true);
-    if (first.ok)
-      await send(
-        "WhatsApp link was too long for Telegram, so it was left out.",
-        false
-      );
-  }
-  if (!first.ok) {
-    await send(`HTML error: ${first.description}\n\n${html}`, false);
-  }
-  return new Response("ok");
 }
