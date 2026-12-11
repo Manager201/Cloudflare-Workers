@@ -152,20 +152,23 @@ function extractStrictXLinks(msg) {
 
 // ---------- URL & HTML helpers ----------
 
-// Decodes encoded v= and t= query parameters on workers.dev URLs for WhatsApp previews
 function decodeWorkerMediaParams(rawUrl) {
+  let s = String(rawUrl || "").replace(/&amp;/gi, "&");
+
+  // Decode any nested %3D / %26 / %3A / %2F around v= and t= if needed
   try {
-    const parsed = new URL(rawUrl);
-    if (!parsed.hostname.endsWith(".workers.dev")) return rawUrl;
+    s = decodeURIComponent(s);
+  } catch {
+    // Keep as-is if already partially decoded or containing raw special chars
+  }
 
-    const vRaw = parsed.searchParams.get("v");
-    const tRaw = parsed.searchParams.get("t");
-    if (!vRaw && !tRaw) return rawUrl;
+  try {
+    const parsed = new URL(s);
+    if (!parsed.hostname.endsWith(".workers.dev")) return s;
 
-    // Rebuild query string with decoded v and t values while preserving any other params
     const parts = [];
     for (const [key, val] of parsed.searchParams.entries()) {
-      if (key === "v" || key === "t") {
+      if (key === "v" || key === "t" || key === "u") {
         let decoded = val;
         try {
           decoded = decodeURIComponent(val);
@@ -181,7 +184,7 @@ function decodeWorkerMediaParams(rawUrl) {
     const originAndPath = `${parsed.origin}${parsed.pathname}`;
     return parts.length ? `${originAndPath}?${parts.join("&")}` : originAndPath;
   } catch {
-    return rawUrl;
+    return s;
   }
 }
 
@@ -340,7 +343,8 @@ function htmlToWhatsApp(html) {
   s = s.replace(/\n{2,}(?=> )/g, "\n");
   s = s.replace(/[ \t]+\n/g, "\n").trim();
 
-  return (thumb ? PREVIEW_PREFIX + thumb + "\n\n" : "") + s;
+  const alreadyPreview = /^https?:\/\/[^/]+\.workers\.dev\/p\?/i.test(thumb);
+  return (thumb ? (alreadyPreview ? "" : PREVIEW_PREFIX) + thumb + "\n\n" : "") + s;
 }
 
 function buildWhatsAppLink(html, overrideText = "") {
