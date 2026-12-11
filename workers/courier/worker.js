@@ -151,7 +151,6 @@ function extractStrictXLinks(msg) {
 }
 
 // ---------- URL & HTML helpers ----------
-
 function decodeWorkerMediaParams(rawUrl) {
   let s = String(rawUrl || "").replace(/&amp;/gi, "&");
 
@@ -162,9 +161,12 @@ function decodeWorkerMediaParams(rawUrl) {
     // Keep as-is if already partially decoded or containing raw special chars
   }
 
+  const fixFormat = (urlStr) =>
+    urlStr.replace(/\?format=([a-z0-9]+)(?=&|\s|$)/gi, ".$1");
+
   try {
     const parsed = new URL(s);
-    if (!parsed.hostname.endsWith(".workers.dev")) return s;
+    if (!parsed.hostname.endsWith(".workers.dev")) return fixFormat(s);
 
     const parts = [];
     for (const [key, val] of parsed.searchParams.entries()) {
@@ -182,9 +184,10 @@ function decodeWorkerMediaParams(rawUrl) {
     }
 
     const originAndPath = `${parsed.origin}${parsed.pathname}`;
-    return parts.length ? `${originAndPath}?${parts.join("&")}` : originAndPath;
+    const built = parts.length ? `${originAndPath}?${parts.join("&")}` : originAndPath;
+    return fixFormat(built);
   } catch {
-    return s;
+    return fixFormat(s);
   }
 }
 
