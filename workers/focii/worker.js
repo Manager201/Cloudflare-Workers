@@ -19,6 +19,14 @@ export default {
       }
 
       // Future features (group forwarding, message editing) go here
+      const msg = update.message;
+      const botId = Number(env.BOT_TOKEN.split(":")[0]);
+      if (msg?.via_bot?.id === botId && msg.text) {
+        ctx.waitUntil(
+          removeViaTag(msg, env)
+            .catch((err) => reportError(env, "Could not remove via tag", err))
+        );
+      }
     } catch (err) {
       ctx.waitUntil(reportError(env, "Worker could not read the update", err));
     }
@@ -26,4 +34,25 @@ export default {
     // Always OK, otherwise Telegram keeps resending the same update
     return new Response("OK");
   }
+  async function removeViaTag(msg, env) {
+  const call = async (method, body) => {
+    const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    const data = await res.json();
+    if (!data.ok) throw new Error(`${method}: ${data.description}`);
+  };
+
+  // Send first, delete after, so nothing is lost if sending fails
+  await call("sendMessage", {
+    chat_id: msg.chat.id,
+    message_thread_id: msg.is_topic_message ? msg.message_thread_id : undefined,
+    text: msg.text,
+    entities: msg.entities,                         // keeps bold and links
+    link_preview_options: msg.link_preview_options  // keeps the large poster
+  });
+  await call("deleteMessage", { chat_id: msg.chat.id, message_id: msg.message_id });
+}
 };
