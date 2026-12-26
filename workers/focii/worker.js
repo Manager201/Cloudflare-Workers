@@ -19,7 +19,7 @@ export default {
       }
 
       // Future features (group forwarding, message editing) go here
-      const msg = update.message;
+      const msg = update.message || update.channel_post;
       const botId = Number(env.BOT_TOKEN.split(":")[0]);
       if (msg?.via_bot?.id === botId && msg.text) {
         ctx.waitUntil(
