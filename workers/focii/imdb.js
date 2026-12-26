@@ -1,5 +1,5 @@
 // imdb.js: IMDb search, details, message layout and error reporting.
-// Variables: BOT_TOKEN (required), OMDB_API_KEY, ADMIN_CHAT_ID, HEADER_TEXT, HEADER_URL (optional)
+// Variables: BOT_TOKEN, ALLOWED_USER_IDS (required), OMDB_API_KEY, HEADER_TEXT, HEADER_URL (optional)
 
 const CINEMETA = "https://v3-cinemeta.strem.io";
 const OMDB = "https://www.omdbapi.com/";
@@ -20,6 +20,12 @@ const COUNTRY_FLAGS = {
 /* ---------- Main ---------- */
 
 export async function handleInlineQuery(inlineQuery, env) {
+  // Only the listed users may search. No movie API is called for anyone else.
+  const userId = String(inlineQuery.from.id);
+  if (!list(env.ALLOWED_USER_IDS).includes(userId)) {
+    return answer(env, inlineQuery.id, [notice("private", "🔒 Private bot", `Your user ID: ${userId}`)]);
+  }
+
   const rawQuery = (inlineQuery.query || "").trim();
   if (rawQuery.length < 2) {
     return answer(env, inlineQuery.id, [
@@ -90,11 +96,12 @@ async function buildResult(item, episode, env, problems) {
       `${OMDB}?i=${imdbId}${epParams}&plot=short&apikey=${env.OMDB_API_KEY}`,
       "OMDb", problems
     );
-  if (data?.Response === "False") {
-    // "Error getting data." = OMDb has nothing for this title, so no warning
-    if (data.Error !== "Error getting data.") problems.add(`OMDb: ${data.Error}`);
-  } else if (data) omdb = data;
+    if (data?.Response === "False") {
+      // "Error getting data." = OMDb has nothing for this title, so no warning
+      if (data.Error !== "Error getting data.") problems.add(`OMDb: ${data.Error}`);
+    } else if (data) omdb = data;
   }
+
   // Skip empty entries (no poster and no year)
   if (!valid(omdb.Poster) && !meta.poster && !valid(omdb.Year) && !meta.releaseInfo && !meta.year) return null;
 
@@ -189,7 +196,7 @@ async function getJson(url, source, problems) {
   }
 }
 
-async function telegram(env, method, body) {
+export async function telegram(env, method, body) {
   const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -197,12 +204,17 @@ async function telegram(env, method, body) {
     signal: AbortSignal.timeout(TIMEOUT_MS)
   });
   const data = await res.json().catch(() => ({}));
-  if (!data.ok) throw new Error(`Telegram ${method}: ${data.description || `HTTP ${res.status}`}`);
+  if (!data.ok) {
+    const err = new Error(`Telegram ${method}: ${data.description || `HTTP ${res.status}`}`);
+    err.retryAfter = data.parameters?.retry_after;
+    throw err;
+  }
+  return data.result;
 }
 
 async function answer(env, queryId, results, cacheTime = 0) {
   try {
-    await telegram(env, "answerInlineQuery", { inline_query_id: queryId, results, cache_time: cacheTime });
+    await telegram(env, "answerInlineQuery", { inline_query_id: queryId, results, cache_time: cacheTime, is_personal: true });
   } catch (err) {
     await reportError(env, "Could not send results", err);
   }
