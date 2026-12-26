@@ -95,6 +95,8 @@ async function buildResult(item, episode, env, problems) {
     if (data.Error !== "Error getting data.") problems.add(`OMDb: ${data.Error}`);
   } else if (data) omdb = data;
   }
+  // Skip empty entries (no poster and no year)
+  if (!valid(omdb.Poster) && !meta.poster && !valid(omdb.Year) && !meta.releaseInfo && !meta.year) return null;
 
   const name = meta.name || "Unknown";
   const code = episode ? `S${pad(episode.s)}E${pad(episode.e)}` : "";
