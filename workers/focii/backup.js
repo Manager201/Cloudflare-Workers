@@ -6,7 +6,6 @@ import { telegram, reportError } from "./imdb.js";
 const CONTENT = ["text", "photo", "video", "document", "audio", "animation", "voice",
   "video_note", "sticker", "poll", "location", "venue", "contact", "dice"];
 const BATCH = 100;      // Telegram's limit for copyMessages
-const MAX_TRIES = 10;   // give up on a batch after this many failures
 
 const queue = (env) => env.BACKUP.get(env.BACKUP.idFromName("main"));
 const delayMs = (env) => (Number(env.DELAY_MINUTES) > 0 ? Number(env.DELAY_MINUTES) : 5) * 60 * 1000;
@@ -69,35 +68,40 @@ export class BackupQueue extends DurableObject {
     // Messages arriving during the copy are not in this list, so they wait their turn
     const entries = [...await this.ctx.storage.list({ prefix: "m:", limit: 1000 })];
 
+    const target = { chat_id: env.TARGET_CHAT_ID, from_chat_id: env.SOURCE_CHAT_ID, disable_notification: true };
+    // Telegram asked us to slow down: keep what is left and continue later
+    const later = (err) => this.ctx.storage.setAlarm(Date.now() + (err.retryAfter + 1) * 1000);
+
     for (let i = 0; i < entries.length; i += BATCH) {
       const batch = entries.slice(i, i + BATCH);
       const keys = batch.map(([key]) => key);
+      const ids = batch.map(([, id]) => id);
 
       try {
-        const copied = await telegram(env, "copyMessages", {
-          chat_id: env.TARGET_CHAT_ID,
-          from_chat_id: env.SOURCE_CHAT_ID,
-          message_ids: batch.map(([, id]) => id), // deleted ones are skipped
-          disable_notification: true
-        });
-        console.log(`Copied ${copied.length} of ${batch.length} messages`);
+        const copied = await telegram(env, "copyMessages", { ...target, message_ids: ids });
+        console.log(`Copied ${copied.length} of ${ids.length} messages`);
+        await this.ctx.storage.delete(keys);
+        continue;
       } catch (err) {
-        const allDeleted = /no messages to|message to copy not found|message_id_invalid/i.test(err.message);
-        if (!allDeleted) {
-          const tries = ((await this.ctx.storage.get("tries")) || 0) + 1;
-          await reportError(env, `Copy failed (try ${tries} of ${MAX_TRIES})`, err);
-          if (tries < MAX_TRIES) {
-            await this.ctx.storage.put("tries", tries);
-            const wait = err.retryAfter ? err.retryAfter * 1000 : Math.min(tries * 60000, 600000);
-            await this.ctx.storage.setAlarm(Date.now() + wait);
-            return; // keep the messages and try again
-          }
-          console.error("Gave up on message IDs:", batch.map(([, id]) => id).join(", "));
+        if (err.retryAfter) return later(err);
+        await reportError(env, `Batch copy failed for IDs ${ids.join(", ")}`, err);
+        // After a timeout Telegram may still have copied them, so never send again
+        if (!err.message.includes("Bad Request")) {
+          await this.ctx.storage.delete(keys);
+          continue;
         }
       }
 
-      await this.ctx.storage.delete(keys); // done, so never sent twice
-      await this.ctx.storage.delete("tries");
+      // One message is causing trouble: copy one by one, each only once
+      for (const [key, id] of batch) {
+        try {
+          await telegram(env, "copyMessage", { ...target, message_id: id });
+        } catch (err) {
+          if (err.retryAfter) return later(err);
+          console.error(`Skipped message ${id}: ${err.message}`);
+        }
+        await this.ctx.storage.delete(key);
+      }
     }
 
     const left = await this.ctx.storage.list({ prefix: "m:", limit: 1 });
