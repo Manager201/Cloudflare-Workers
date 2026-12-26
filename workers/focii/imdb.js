@@ -90,8 +90,10 @@ async function buildResult(item, episode, env, problems) {
       `${OMDB}?i=${imdbId}${epParams}&plot=short&apikey=${env.OMDB_API_KEY}`,
       "OMDb", problems
     );
-    if (data?.Response === "False") problems.add(`OMDb: ${data.Error}`);
-    else if (data) omdb = data;
+  if (data?.Response === "False") {
+    // "Error getting data." = OMDb has nothing for this title, so no warning
+    if (data.Error !== "Error getting data.") problems.add(`OMDb: ${data.Error}`);
+  } else if (data) omdb = data;
   }
 
   const name = meta.name || "Unknown";
