@@ -34,7 +34,9 @@ export default {
     // Always OK, otherwise Telegram keeps resending the same update
     return new Response("OK");
   }
-  async function removeViaTag(msg, env) {
+};
+
+async function removeViaTag(msg, env) {
   const call = async (method, body) => {
     const res = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
       method: "POST",
@@ -55,4 +57,3 @@ export default {
   });
   await call("deleteMessage", { chat_id: msg.chat.id, message_id: msg.message_id });
 }
-};
