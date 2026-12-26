@@ -204,25 +204,9 @@ async function answer(env, queryId, results, cacheTime = 0) {
   }
 }
 
-const lastSent = new Map();
-
-// Writes to the Cloudflare log and messages you on Telegram (same error once per 5 minutes)
+// Writes to the Cloudflare log only
 export async function reportError(env, where, error) {
-  const detail = String(error?.message || error);
-  console.error(where, detail);
-  if (!env.ADMIN_CHAT_ID) return;
-
-  if (Date.now() - (lastSent.get(detail) || 0) < 5 * 60 * 1000) return;
-  lastSent.set(detail, Date.now());
-
-  try {
-    await telegram(env, "sendMessage", {
-      chat_id: env.ADMIN_CHAT_ID,
-      text: `⚠️ Bot problem\n${where}\n\n${detail}`.slice(0, 4000)
-    });
-  } catch (err) {
-    console.error("Alert not sent:", err.message);
-  }
+  console.error(where, String(error?.message || error));
 }
 
 function notice(id, title, text) {
