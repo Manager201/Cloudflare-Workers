@@ -67,9 +67,11 @@ async function handleInlineQuery(inlineQuery, env) {
   const seasonNum = epMatch ? parseInt(epMatch[2] || epMatch[4], 10) : null;
   const episodeNum = epMatch ? parseInt(epMatch[3] || epMatch[5], 10) : null;
 
-  // Search Cinemeta (Free, fast, no API key needed)
+  // 1. Cinemeta Search URLs (Replace the movieRes & seriesRes fetch lines with these)
   const [movieRes, seriesRes] = await Promise.all([
-    seasonNum ? Promise.resolve(null) : fetch(`https://strem.io{encodeURIComponent(searchQuery)}.json`),
+    seasonNum
+      ? Promise.resolve(null)
+      : fetch(`https://strem.io{encodeURIComponent(searchQuery)}.json`),
     fetch(`https://strem.io{encodeURIComponent(searchQuery)}.json`)
   ]);
 
@@ -105,9 +107,9 @@ async function handleInlineQuery(inlineQuery, env) {
           }
         } else if (env.OMDB_API_KEY && imdbId?.startsWith("tt")) {
           // Fetch full Movie/Series metadata from OMDb if key is set
-          const omdbRes = await fetch(
-            `https://omdbapi.com{imdbId}&plot=short&apikey=${env.OMDB_API_KEY}`
-          );
+            const omdbRes = await fetch(
+              `https://omdbapi.com{imdbId}&plot=short&apikey=${env.OMDB_API_KEY}`
+            );
           if (omdbRes.ok) details = await omdbRes.json();
         }
 
